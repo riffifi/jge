@@ -1,0 +1,33 @@
+import "../src/tabs.ject" as tabs
+
+let deck = tabs.create()
+let original = tabs.current(deck)
+assert(original.id == 1 and not tabs.dirty(original))
+let loaded = tabs.open(deck, "/tmp/original.ject", "# λ\r\n")
+assert(loaded.ok)
+deck = loaded.deck
+original = tabs.current(deck)
+assert(original.id == 2 and original.crlf and original.source == "# λ\n")
+original.source = "# locally edited\n"
+deck = tabs.with_current(deck, original)
+let next = tabs.open(deck, "/tmp/second.ject", "print 1")
+assert(next.ok and len(next.deck.tabs) == 2)
+deck = next.deck
+assert(tabs.first_dirty(deck) == original.id)
+let again = tabs.open(deck, "/tmp/original.ject", "stale")
+assert(again.existing)
+deck = again.deck
+assert(tabs.current(deck).source == "# locally edited\n")
+assert(tabs.close_current(deck).reason == "dirty")
+let closed = tabs.close_current(deck, true)
+assert(closed.ok and tabs.current(closed.deck).path == "/tmp/second.ject")
+deck = tabs.close_current(closed.deck).deck
+assert(len(deck.tabs) == 1 and tabs.current(deck).path == nil)
+assert(deck.active > original.id)
+for i in 1..9
+    let opened = tabs.open(deck, "/tmp/tab" + i + ".ject", "")
+    assert(opened.ok)
+    deck = opened.deck
+end
+assert(len(deck.tabs) == 8)
+assert(not tabs.open(deck, "/tmp/extra.ject", "").ok)
