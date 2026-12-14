@@ -15,13 +15,14 @@ ject install --locked
 ject run -- "$(command -v ject)"
 ```
 
-The manifest pins JGUI 0.10.0 and explicitly trusts its native module. Review the source before building or running native packages.
+The manifest pins JGUI 0.11.0 and explicitly trusts its native module. Review the source before building or running native packages.
 
 - **New / Open / Close:** preserve unsaved changes until you save, discard, or cancel.
 - **Save / Save As:** stage and synchronize UTF-8 before replacing the file. Detect changes already made on disk, retain typical permission bits, and never replace a different existing file through Save As. Save As requires a fresh filename. Regular `.ject` files up to 1 MiB are supported; symbolic links are rejected. Uniform CRLF is preserved when editing.
 - **Check / Run / Stop:** operate on a saved document. **Run is not a sandbox**; code runs with your permissions. Check does not run code. Output arrives when the command completes. Open/Save dialogs and runner are Linux-only in this version.
 - **Ject REPL:** start a persistent, separate Ject session, evaluate one line at a time, and refresh for new output. Use a fresh private working directory and clean environment, not the opened project. This is not a security sandbox. Ending the session clears its output and temporary history.
-- **Keyboard:** Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S; F5 runs. Undo/redo, cursor and selection stay native.
+- **Editor:** the gutter tracks visible source lines, the active line is marked, and the editor resizes when you show or hide output. Go to line accepts Enter; the REPL input also submits with Enter.
+- **Keyboard:** Ctrl+N / O / S for files, Ctrl+Shift+S for Save As, Ctrl+G for Go to Line, Ctrl+Shift+O for output, and F5 to run. Undo/redo, cursor and selection stay native.
 
 ## Verify
 
