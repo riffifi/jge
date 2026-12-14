@@ -14,6 +14,10 @@ fn command(id, label, icon, enabled, primary=false)
     return gui.with_icon(action(id, label, enabled, primary), icon)
 end
 
+fn icon_tool(id, label, icon, tooltip, enabled)
+    return gui.with_tooltip(gui.with_icon(action(id, label, enabled), icon, icon_only=true), tooltip)
+end
+
 fn rule()
     let node = gui.separator()
     node.visible_rule = true
@@ -57,7 +61,7 @@ fn show_tab(deck, status)
         deck: deck, source: active.source, saved_source: active.saved_source,
         disk_source: active.disk_source, crlf: active.crlf, path: active.path,
         generation: deck.serial, pending: nil, picker: nil, find_index: 0,
-        goto_open: false, status: status
+        goto_open: false, status: status, problems: [], diagnostics_stale: false
     }
     patch[key] = active.source
     return {set: patch, focus: key}
@@ -102,6 +106,53 @@ fn close_tab(state, confirmed=false)
     return show_tab(result.deck, "Tab closed")
 end
 
+fn matching_files(state)
+    let matches = []
+    let query = lower(state.project_query)
+    for file in state.project_files
+        if query == "" or text.contains_str(lower(file.name), query)
+            push(matches, file)
+        end
+    end
+    return matches
+end
+
+fn project_sidebar(state, available)
+    let items = [caption("Files", true)]
+    if state.project == nil
+        push(items, caption("Open a folder to browse its Ject files."))
+        push(items, gui.with_tooltip(action("open_project", "Open folder…", available), "Choose a project folder"))
+    else
+        push(items, row([caption(text.truncate(state.project_name, 18), true),
+            icon_tool("open_project", "Change folder", "folder-open", "Open a different project folder", available)]))
+        push(items, gui.text_input("project_query", "Filter files", ""))
+        let matches = matching_files(state)
+        let first = state.project_page * 7
+        let last = min(first + 7, len(matches))
+        if last == first
+            push(items, caption("No matching Ject files."))
+        else
+            for i in first..last
+                let file = matches[i]
+                let button = action("project_file_" + i, text.truncate(file.name, 24), available)
+                if state.path == file.path
+                    button.style = "selected-tab"
+                end
+                push(items, gui.with_tooltip(button, file.name))
+            end
+        end
+        if len(matches) > 7
+            push(items, row([
+                action("files_previous", "Prev", state.project_page > 0),
+                action("files_next", "Next", last < len(matches))
+            ]))
+        end
+    end
+    let sidebar = gui.column(items)
+    sidebar.spacing = 4
+    return sidebar
+end
+
 export fn view(state)
     let available = state.job == nil and state.picker == nil and state.pending == nil
     let runnable = available and state.path != nil and not session.dirty(state)
@@ -130,19 +181,31 @@ export fn view(state)
     end
     let tab_strip = gui.wrap(tab_buttons)
     tab_strip.spacing = 4
-    let controls = row([
-        command("new_file", "New", "file-plus", available),
-        command("open_file", "Open", "folder-open", available),
-        command("save_file", "Save", "save", available),
-        action("save_as", "Save as", available),
-        command("close_tab", "Close tab", "x", available),
-        command("goto_toggle", "Go to line", "hash", available),
-        command("find_toggle", "Find", "search", available),
-        gui.spacer(8),
-        command("check", "Check", "check", runnable),
-        gui.with_tooltip(command("run", "Run", "play", runnable, true), "Run the saved file (F5)"),
-        command("stop", "Stop", "square", state.job != nil)
+    let file_controls = row([
+        icon_tool("new_file", "New", "file-plus", "New file (Ctrl+N)", available),
+        icon_tool("open_file", "Open", "folder-open", "Open file (Ctrl+O)", available),
+        icon_tool("save_file", "Save", "save", "Save file (Ctrl+S)", available)
     ])
+    let navigation_controls = row([
+        gui.with_tooltip(action("files_toggle", "Files", true), "Show or hide project files (Ctrl+B)"),
+        icon_tool("find_toggle", "Find", "search", "Find in source (Ctrl+F)", available),
+        gui.with_tooltip(action("more_toggle", "More", available), "Save As, Go to Line, and close tab")
+    ])
+    let run_controls = row([
+        gui.with_tooltip(action("check", "Check", available), "Check the unsaved buffer (F6)"),
+        gui.with_tooltip(command("run", "Run", "play", runnable, true), "Run the saved file (F5)"),
+        icon_tool("stop", "Stop", "square", "Stop the current command", state.job != nil)
+    ])
+    file_controls.hug = true
+    navigation_controls.hug = true
+    run_controls.hug = true
+    let controls = row([file_controls, navigation_controls, caption(""), run_controls])
+    controls.spacing = 12
+    let more = gui.visible(row([
+        gui.with_tooltip(action("save_as", "Save As…", available), "Save a new file without overwriting another"),
+        gui.with_tooltip(action("goto_toggle", "Go to Line…", available), "Jump to a source line (Ctrl+G)"),
+        gui.with_tooltip(action("close_tab", "Close Tab", available), "Close the current tab (Ctrl+W)")
+    ]), state.more_open)
     let confirm = gui.visible(gui.group("Save changes to " + session.name(state.path) + "?", [
         row([
             action("save_first", "Save and continue", true, true),
@@ -176,35 +239,65 @@ export fn view(state)
                 action("repl_send", "Evaluate", state.repl_active, true)
             ])
         ])
+    elseif state.problems_open
+        let rows = []
+        let count = len(state.problems)
+        let first = state.problem_page * 4
+        let last = min(first + 4, count)
+        if last > first
+            for i in first..last
+                let issue = state.problems[i]
+                let code = if issue.code == "" then "" else issue.code + " " end
+                let severity = if issue.severity == "error" then "Error" elseif issue.severity == "warning" then "Warning" else "Info" end
+                let summary = severity + "  " + issue.line + ":" + issue.column + "  " + code + text.truncate(issue.message, 68)
+                let button = gui.with_tooltip(action("problem_" + (i + 1), summary, available), issue.severity + ": " + issue.message)
+                push(rows, button)
+            end
+        end
+        if count == 0
+            console = gui.column([caption(state.status)])
+        elseif count > 4
+            push(rows, row([action("problems_previous", "Previous", first > 0), action("problems_next", "Next", last < count)]))
+            console = gui.column(rows)
+        else
+            console = gui.column(rows)
+        end
     elseif state.output_open
-        console = gui.column([caption("OUTPUT"), pane])
+        console = gui.column([pane])
     end
     console.spacing = 4
-    let is_dirty = session.dirty(state)
-    let file_mark = if is_dirty then " • modified" else "" end
     let mode = if state.crlf then "CRLF" else "LF" end
-    let info = "Ject  /  UTF-8  /  " + mode + "  /  " + (text.count(state.source, "\n") + 1) + " lines"
-    let nodes = [
-        row([caption("jGE  /  SOURCE", true), caption(state.status)]),
-        rule(),
-        controls,
-        tab_strip,
-        confirm,
-        gutter_prompt,
-        find_bar,
-        row([
-            caption(session.name(state.path) + file_mark, true),
-            command("output_toggle", if state.output_open and not state.repl_mode then "Hide output" else "Output" end, "panel-bottom", true),
-            command("repl_toggle", if state.repl_mode then "Hide REPL" else "REPL" end, "terminal", true)
-        ])
-    ]
+    let info = mode + "  /  UTF-8  /  " + (text.count(state.source, "\n") + 1) + " lines"
+    let edit_area = [tab_strip, confirm, gutter_prompt, find_bar]
     for editor in editors
-        push(nodes, editor)
+        push(edit_area, editor)
     end
-    push(nodes, gui.visible(console, state.repl_mode or state.output_open))
-    push(nodes, rule())
-    push(nodes, caption(info))
-    return nodes
+    let problem_title = if len(state.problems) > 0 then "Problems " + len(state.problems) else "Problems" end
+    let panels = row([
+        action("problems_toggle", problem_title, true),
+        action("output_toggle", "Output", true),
+        action("repl_toggle", "REPL", true)
+    ])
+    let pa = panels.children
+    let p0 = pa[0]
+    let p1 = pa[1]
+    let p2 = pa[2]
+    if state.problems_open
+        p0.style = "selected-tab"
+    elseif state.output_open
+        p1.style = "selected-tab"
+    elseif state.repl_mode
+        p2.style = "selected-tab"
+    end
+    panels.children = [p0, p1, p2]
+    push(edit_area, panels)
+    push(edit_area, gui.visible(console, state.repl_mode or state.output_open or state.problems_open))
+    let main = gui.column(edit_area)
+    main.spacing = 6
+    main.fill = true
+    let sidebar = if state.files_open then project_sidebar(state, available) else nil end
+    return [controls, rule(), more, gui.editor_split(main, sidebar), rule(),
+        row([caption(state.status), caption(info, true)])]
 end
 
 fn save_dialog(state, next_command)
@@ -266,6 +359,18 @@ fn on_dialog(state, event, disk)
         end
         return {set: {picker: nil, status: status}}
     end
+    if state.picker == "folder" and event.id == "open_project"
+        let project = disk.project_files(value.path)
+        if not project.ok
+            return {set: {picker: nil, status: project.message}}
+        end
+        let status = "Opened folder • " + project.name
+        if project.truncated
+            status = "Opened folder • File list limited"
+        end
+        return {set: {picker: nil, project: project.root, project_name: project.name, project_files: project.files,
+            project_page: 0, project_query: "", files_open: true, status: status}, focus: "project_query"}
+    end
     if state.picker == "save" and event.id == "save_path"
         return write_source(state, disk, value.path, nil, state.pending)
     elseif state.picker == "open" and event.id == "open_file"
@@ -288,7 +393,7 @@ end
 
 fn repl_action(state, event, disk, executable)
     if event.id == "repl_toggle"
-        return {set: {repl_mode: not state.repl_mode, output_open: false}}
+        return {set: {repl_mode: not state.repl_mode, output_open: false, problems_open: false}}
     end
     let result = nil
     if event.id == "repl_start"
@@ -348,6 +453,20 @@ export fn update(event, disk, executable=nil)
         return on_dialog(state, event, disk)
     elseif event.kind == "runner" and event.id == state.job
         let value = event.value
+        if event.id == "check"
+            if state.diagnostics_stale
+                return {set: {job: nil, problems: [], status: "Source changed. Check again."}}
+            end
+            if value.status != "ok"
+                return {set: {job: nil, problems: [], status: value.message}}
+            end
+            let count = len(value.diagnostics)
+            let status = if count == 0 then "No problems found" elseif count == 1 then "Check found 1 problem" else ("Check found " + count + " problems") end
+            if value.truncated
+                status = status + " • More omitted"
+            end
+            return {set: {job: nil, problems: value.diagnostics, problem_page: 0, status: status}}
+        end
         let result = value.stdout
         if value.stderr != ""
             result = result + "\n[stderr]\n" + value.stderr
@@ -361,7 +480,9 @@ export fn update(event, disk, executable=nil)
         end
         return {set: {job: nil, output: result, status: status}}
     elseif event.kind == "change" and event.id == source_id(state)
-        return {set: {source: event.value, find_index: 0}}
+        return {set: {source: event.value, find_index: 0, problems: [], diagnostics_stale: true}}
+    elseif event.kind == "change" and event.id == "project_query"
+        return {set: {project_page: 0}}
     elseif event.kind == "change" and event.id == "find_query"
         return {set: {find_index: 0}}
     elseif event.kind != "click" and event.kind != "shortcut"
@@ -383,10 +504,33 @@ export fn update(event, disk, executable=nil)
         end
         return nil
     end
+    if event.id == "more_toggle"
+        return {set: {more_open: not state.more_open}}
+    elseif event.id == "files_toggle"
+        return {set: {files_open: not state.files_open}}
+    elseif event.id == "problems_previous" and state.problem_page > 0
+        return {set: {problem_page: state.problem_page - 1}}
+    elseif event.id == "problems_next" and (state.problem_page + 1) * 4 < len(state.problems)
+        return {set: {problem_page: state.problem_page + 1}}
+    end
     if text.starts_with(event.id, "find_")
         return find_action(state, event, disk)
     elseif event.id == "output_toggle"
-        return {set: {repl_mode: false, output_open: state.repl_mode or not state.output_open}}
+        return {set: {repl_mode: false, output_open: state.repl_mode or not state.output_open, problems_open: false}}
+    elseif event.id == "problems_toggle"
+        return {set: {repl_mode: false, output_open: false, problems_open: not state.problems_open}}
+    elseif text.starts_with(event.id, "problem_")
+        let index = to_int(text.right(event.id, len(event.id) - 8)) - 1
+        if index < 0 or index >= len(state.problems) or state.job != nil or state.diagnostics_stale
+            return nil
+        end
+        let issue = state.problems[index]
+        let focus = {id: source_id(state), line: issue.line}
+        if issue.end_column > issue.column
+            focus.column = issue.column
+            focus.end_column = issue.end_column
+        end
+        return {focus: focus}
     elseif event.id == "goto_toggle" or event.id == "goto_cancel"
         if state.goto_open
             return {set: {goto_open: false}, focus: source_id(state)}
@@ -411,6 +555,31 @@ export fn update(event, disk, executable=nil)
         end
         return nil
     end
+    if event.id == "open_project"
+        return {set: {picker: "folder", status: "Choose a project folder."},
+            dialog: {kind: "folder", id: "open_project", title: "Open Project Folder"}}
+    elseif event.id == "files_previous" and state.project_page > 0
+        return {set: {project_page: state.project_page - 1}}
+    elseif event.id == "files_next" and (state.project_page + 1) * 7 < len(matching_files(state))
+        return {set: {project_page: state.project_page + 1}}
+    elseif text.starts_with(event.id, "project_file_")
+        let i = to_int(text.right(event.id, len(event.id) - 13))
+        let matches = matching_files(state)
+        if i < 0 or i >= len(matches)
+            return nil
+        end
+        let file = matches[i]
+        for tab in sync(state).tabs
+            if tab.path == file.path
+                return show_tab(tabs.choose(sync(state), tab.id), "Already open • " + session.name(tab.path))
+            end
+        end
+        let selected = disk.read(file.path)
+        if not selected.ok
+            return {set: {status: "Open failed • " + selected.message}}
+        end
+        return open_tab(state, file.path, selected.text)
+    end
     if event.id == "new_file"
         return open_tab(state, nil, "")
     elseif event.id == "open_file"
@@ -425,7 +594,13 @@ export fn update(event, disk, executable=nil)
         return save(state, disk, nil)
     elseif event.id == "save_as"
         return save_dialog(state, nil)
-    elseif event.id == "run" or event.id == "check"
+    elseif event.id == "check"
+        let path = if state.path == nil then "" else state.path end
+        return {runner: {kind: "diagnose", id: "check", path: path, source: state.source}, set: {
+            job: "check", problems: [], diagnostics_stale: false, output_open: false, repl_mode: false,
+            problems_open: true, status: "Checking the editor buffer…"
+        }}
+    elseif event.id == "run"
         if state.path == nil or session.dirty(state)
             return {set: {status: "Save the current document before running or checking."}}
         end
@@ -434,7 +609,7 @@ export fn update(event, disk, executable=nil)
             return {set: {status: "Disk copy changed. Close and reopen, or Save As, before using Check or Run."}}
         end
         return {runner: {kind: event.id, id: event.id, path: state.path}, set: {
-            job: event.id, output: "", repl_mode: false, output_open: true, status: "Ject is working…"
+            job: event.id, output: "", repl_mode: false, output_open: true, problems_open: false, status: "Ject is working…"
         }}
     end
 end
@@ -443,5 +618,5 @@ export fn application(handler, initial, executable)
     return gui.application("jGE", view, handler, state=initial,
         width=1060, height=800, theme="studio", confirm_close=true, runner_executable=executable,
         shortcuts={"Primary+W": "close_tab", "Primary+N": "new_file", "Primary+O": "open_file", "Primary+S": "save_file",
-                   "Primary+Shift+S": "save_as", "Primary+G": "goto_toggle", "Primary+F": "find_toggle", "F3": "find_next", "Shift+F3": "find_previous", "Primary+Shift+O": "output_toggle", "F5": "run"})
+                   "Primary+Shift+S": "save_as", "Primary+G": "goto_toggle", "Primary+F": "find_toggle", "Primary+B": "files_toggle", "F3": "find_next", "Shift+F3": "find_previous", "F6": "check", "Primary+Shift+O": "output_toggle", "F5": "run"})
 end
