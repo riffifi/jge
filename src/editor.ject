@@ -1,6 +1,7 @@
 import "jgui" as gui
 import "string" as text
 import "./session.ject" as session
+import "./tabs.ject" as tabs
 
 fn action(id, caption, enabled, primary=false)
     let button = gui.enabled(gui.button(id, caption), enabled)
@@ -33,17 +34,99 @@ fn row(children)
     return bar
 end
 
+fn sync(state)
+    let tab = {
+        id: state.deck.active, path: state.path, source: state.source,
+        saved_source: state.saved_source, disk_source: state.disk_source, crlf: state.crlf
+    }
+    return tabs.with_current(state.deck, tab)
+end
+
+fn source_id(state)
+    return tabs.widget(state.deck.active)
+end
+
+fn show_tab(deck, status)
+    let active = tabs.current(deck)
+    let key = tabs.widget(active.id)
+    let patch = {
+        deck: deck, source: active.source, saved_source: active.saved_source,
+        disk_source: active.disk_source, crlf: active.crlf, path: active.path,
+        generation: deck.serial, pending: nil, picker: nil, find_index: 0,
+        goto_open: false, status: status
+    }
+    patch[key] = active.source
+    return {set: patch, focus: key}
+end
+
+fn continue_quit(deck)
+    let next = tabs.first_dirty(deck)
+    if next == nil
+        return {close: true}
+    end
+    let action = show_tab(tabs.choose(deck, next), "Save this tab before quitting?")
+    let patch = action.set
+    patch.pending = "close"
+    action.set = patch
+    return action
+end
+
+fn open_file_picker()
+    return {
+        set: {picker: "open", status: "Choose a Ject source file."},
+        dialog: {kind: "open", id: "open_file", title: "Open Ject source"}
+    }
+end
+
+fn open_tab(state, path, source)
+    let result = tabs.open(sync(state), path, source)
+    if not result.ok
+        return {set: {picker: nil, status: result.message}}
+    end
+    let status = "New document"
+    if path != nil
+        status = "Opened • " + session.name(path)
+    end
+    return show_tab(result.deck, status)
+end
+
+fn close_tab(state, confirmed=false)
+    let result = tabs.close_current(sync(state), confirmed)
+    if not result.ok
+        return {set: {pending: "close_tab", status: "This tab has unsaved changes."}}
+    end
+    return show_tab(result.deck, "Tab closed")
+end
+
 export fn view(state)
     let available = state.job == nil and state.picker == nil and state.pending == nil
     let runnable = available and state.path != nil and not session.dirty(state)
-    let source = gui.multiline("source", "Ject source", "", buffer_key="buffer:" + state.generation, syntax="ject")
-    source.line_numbers = true
-    source.fill = true
+    let deck = sync(state)
+    let editors = []
+    let tab_buttons = []
+    for tab in deck.tabs
+        let live = tab.id == deck.active
+        let id = tabs.widget(tab.id)
+        let editor = gui.multiline(id, "Ject source", tab.source, buffer_key="tab:" + tab.id, syntax="ject")
+        editor.line_numbers = true
+        editor.fill = true
+        editor.retain_buffer = true
+        editor.visible = live
+        push(editors, editor)
+        let name = text.truncate(session.name(tab.path), 20)
+        if tabs.dirty(tab)
+            name = "• " + name
+        end
+        push(tab_buttons, action("tab_" + tab.id, name, available, live))
+    end
+    let tab_strip = gui.wrap(tab_buttons)
+    tab_strip.spacing = 4
     let controls = row([
         action("new_file", "New", available),
         action("open_file", "Open", available),
         action("save_file", "Save", available),
         action("save_as", "Save as", available),
+        action("close_tab", "Close tab", available),
         action("goto_toggle", "Go to line", available),
         action("find_toggle", "Find", available),
         gui.spacer(8),
@@ -51,7 +134,7 @@ export fn view(state)
         gui.with_tooltip(action("run", "Run", runnable, true), "Run the saved file (F5)"),
         action("stop", "Stop", state.job != nil)
     ])
-    let confirm = gui.visible(gui.group("Unsaved changes", [
+    let confirm = gui.visible(gui.group("Save changes to " + session.name(state.path) + "?", [
         row([
             action("save_first", "Save and continue", true, true),
             action("discard", "Discard changes", true),
@@ -92,10 +175,11 @@ export fn view(state)
     let file_mark = if is_dirty then " • modified" else "" end
     let mode = if state.crlf then "CRLF" else "LF" end
     let info = "Ject  /  UTF-8  /  " + mode + "  /  " + (text.count(state.source, "\n") + 1) + " lines"
-    return [
+    let nodes = [
         row([caption("jGE  /  SOURCE", true), caption(state.status)]),
         rule(),
         controls,
+        tab_strip,
         confirm,
         gutter_prompt,
         find_bar,
@@ -103,12 +187,15 @@ export fn view(state)
             caption(session.name(state.path) + file_mark, true),
             action("output_toggle", if state.output_open and not state.repl_mode then "Hide output" else "Output" end, true),
             action("repl_toggle", if state.repl_mode then "Hide REPL" else "REPL" end, true)
-        ]),
-        source,
-        gui.visible(console, state.repl_mode or state.output_open),
-        rule(),
-        caption(info)
+        ])
     ]
+    for editor in editors
+        push(nodes, editor)
+    end
+    push(nodes, gui.visible(console, state.repl_mode or state.output_open))
+    push(nodes, rule())
+    push(nodes, caption(info))
+    return nodes
 end
 
 fn save_dialog(state, next_command)
@@ -119,20 +206,21 @@ fn save_dialog(state, next_command)
 end
 
 fn saved(state, path, next_command, bytes)
-    let reply = {set: {saved_source: state.source, disk_source: bytes, path: path, pending: nil, picker: nil, status: "Saved • " + session.name(path)}}
-    if next_command == "close"
-        reply.close = true
-    elseif next_command == "new"
-        return session.follow(state, next_command)
-    elseif next_command == "open"
-        let next = session.follow(state, next_command)
-        let patch = reply.set
-        patch.picker = next.set.picker
-        patch.status = next.set.status
-        reply.set = patch
-        reply.dialog = next.dialog
+    if next_command == "close_tab"
+        return close_tab(state, true)
+    elseif next_command == "close"
+        let deck = sync(state)
+        let active = tabs.current(deck)
+        active.path = path
+        active.saved_source = state.source
+        active.disk_source = bytes
+        let action = continue_quit(tabs.with_current(deck, active))
+        if action.close == true
+            action.set = {saved_source: state.source, disk_source: bytes, path: path, pending: nil, picker: nil}
+        end
+        return action
     end
-    return reply
+    return {set: {saved_source: state.source, disk_source: bytes, path: path, pending: nil, picker: nil, status: "Saved • " + session.name(path)}}
 end
 
 fn write_source(state, disk, path, expected, next_command)
@@ -175,11 +263,17 @@ fn on_dialog(state, event, disk)
         if not session.valid_path(value.path)
             return {set: {picker: nil, status: "Choose a .ject file."}}
         end
+        let deck = sync(state)
+        for tab in deck.tabs
+            if tab.path == value.path
+                return show_tab(tabs.choose(deck, tab.id), "Already open • " + session.name(tab.path))
+            end
+        end
         let result = disk.read(value.path)
         if not result.ok
             return {set: {picker: nil, status: "Open failed • " + result.message}}
         end
-        return session.replace(state, value.path, result.text, "Opened • " + session.name(value.path))
+        return open_tab(state, value.path, result.text)
     end
 end
 
@@ -221,7 +315,7 @@ fn find_action(state, event, disk)
     if event.id == "find_toggle"
         return {set: {find_open: true, goto_open: false}, focus: "find_query"}
     elseif event.id == "find_close"
-        return {set: {find_open: false}, focus: "source"}
+        return {set: {find_open: false}, focus: source_id(state)}
     elseif state.find_open
         let hit = disk.find(state.source, state.find_query, state.find_index, event.id == "find_previous")
         if not hit.ok
@@ -230,14 +324,17 @@ fn find_action(state, event, disk)
             return {set: {find_index: 0, status: "No matches."}}
         end
         return {set: {find_index: hit.index, status: "Match " + hit.index + " of " + hit.count},
-            focus: {id: "source", line: hit.line, column: hit.column, end_column: hit.end_column}}
+            focus: {id: source_id(state), line: hit.line, column: hit.column, end_column: hit.end_column}}
     end
 end
 
 export fn update(event, disk, executable=nil)
     let state = event.values
     if event.kind == "close-request"
-        return session.request(state, "close")
+        if state.picker != nil or state.pending != nil or state.job != nil
+            return nil
+        end
+        return continue_quit(sync(state))
     elseif event.kind == "dialog"
         return on_dialog(state, event, disk)
     elseif event.kind == "runner" and event.id == state.job
@@ -254,7 +351,9 @@ export fn update(event, disk, executable=nil)
             status = status + " • Output truncated"
         end
         return {set: {job: nil, output: result, status: status}}
-    elseif event.kind == "change" and (event.id == "source" or event.id == "find_query")
+    elseif event.kind == "change" and event.id == source_id(state)
+        return {set: {source: event.value, find_index: 0}}
+    elseif event.kind == "change" and event.id == "find_query"
         return {set: {find_index: 0}}
     elseif event.kind != "click" and event.kind != "shortcut"
         return nil
@@ -264,11 +363,14 @@ export fn update(event, disk, executable=nil)
     end
     if state.pending != nil
         if event.id == "discard"
-            return session.follow(state, state.pending)
+            if state.pending == "close_tab"
+                return close_tab(state, true)
+            end
+            return continue_quit(tabs.close_current(sync(state), true).deck)
         elseif event.id == "save_first"
             return save(state, disk, state.pending)
         elseif event.id == "cancel"
-            return {set: {pending: nil, status: "Editing resumed."}, focus: "source"}
+            return {set: {pending: nil, status: "Editing resumed."}, focus: source_id(state)}
         end
         return nil
     end
@@ -278,7 +380,7 @@ export fn update(event, disk, executable=nil)
         return {set: {repl_mode: false, output_open: state.repl_mode or not state.output_open}}
     elseif event.id == "goto_toggle" or event.id == "goto_cancel"
         if state.goto_open
-            return {set: {goto_open: false}, focus: "source"}
+            return {set: {goto_open: false}, focus: source_id(state)}
         end
         return {set: {goto_open: true, goto_text: "", find_open: false}, focus: "goto_text"}
     elseif event.id == "goto"
@@ -290,7 +392,7 @@ export fn update(event, disk, executable=nil)
         if line < 1 or line > text.count(state.source, "\n") + 1
             return {set: {status: "That line doesn’t exist."}}
         end
-        return {set: {goto_open: false, status: "Line " + line}, focus: {id: "source", line: line}}
+        return {set: {goto_open: false, status: "Line " + line}, focus: {id: source_id(state), line: line}}
     elseif text.starts_with(event.id, "repl_")
         return repl_action(state, event, disk, executable)
     end
@@ -301,9 +403,15 @@ export fn update(event, disk, executable=nil)
         return nil
     end
     if event.id == "new_file"
-        return session.request(state, "new")
+        return open_tab(state, nil, "")
     elseif event.id == "open_file"
-        return session.request(state, "open")
+        return open_file_picker()
+    elseif event.id == "close_tab"
+        return close_tab(state)
+    elseif text.starts_with(event.id, "tab_")
+        let chosen = to_int(text.right(event.id, len(event.id) - 4))
+        let deck = sync(state)
+        return show_tab(tabs.choose(deck, chosen), "Tab selected")
     elseif event.id == "save_file"
         return save(state, disk, nil)
     elseif event.id == "save_as"
@@ -314,7 +422,7 @@ export fn update(event, disk, executable=nil)
         end
         let actual = disk.read(state.path)
         if not actual.ok or actual.text != state.disk_source
-            return {set: {status: "Disk copy changed. Reopen or Save As before using Check or Run."}}
+            return {set: {status: "Disk copy changed. Close and reopen, or Save As, before using Check or Run."}}
         end
         return {runner: {kind: event.id, id: event.id, path: state.path}, set: {
             job: event.id, output: "", repl_mode: false, output_open: true, status: "Ject is working…"
@@ -325,6 +433,6 @@ end
 export fn application(handler, initial, executable)
     return gui.application("jGE", view, handler, state=initial,
         width=1060, height=800, theme="studio", confirm_close=true, runner_executable=executable,
-        shortcuts={"Primary+N": "new_file", "Primary+O": "open_file", "Primary+S": "save_file",
+        shortcuts={"Primary+W": "close_tab", "Primary+N": "new_file", "Primary+O": "open_file", "Primary+S": "save_file",
                    "Primary+Shift+S": "save_as", "Primary+G": "goto_toggle", "Primary+F": "find_toggle", "F3": "find_next", "Shift+F3": "find_previous", "Primary+Shift+O": "output_toggle", "F5": "run"})
 end

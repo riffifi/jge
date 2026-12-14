@@ -9,16 +9,25 @@ if len(args) == 1 and args[0] == "--smoke"
     fn smoke_update(event)
         return editor.update(event, disk)
     end
-    let result = gui.replay(editor.application(smoke_update, session.create(), nil), [
-        {kind: "change", id: "source", value: "let x = 42\n"},
-        {kind: "close-request", id: "window"},
-        {kind: "click", id: "cancel"},
+    let events = [
+        {kind: "change", id: "document_source_1", value: "let x = 42\n"},
         {kind: "shortcut", id: "new_file"},
-        {kind: "click", id: "discard"}
-    ])
-    assert(result.values.source == "" and result.values.generation == 1 and not result.closed)
+        {kind: "change", id: "document_source_2", value: "print 1\n"},
+        {kind: "click", id: "tab_1"}
+    ]
+    let result = gui.replay(editor.application(smoke_update, session.create(), nil), events)
+    assert(result.values.source == "let x = 42\n" and result.values.deck.active == 1)
+    assert(len(result.values.deck.tabs) == 2 and result.values.deck.tabs[1].source == "print 1\n")
+    push(events, {kind: "shortcut", id: "close_tab"})
+    push(events, {kind: "click", id: "cancel"})
+    push(events, {kind: "close-request", id: "window"})
+    push(events, {kind: "click", id: "discard"})
+    let quit = gui.replay(editor.application(smoke_update, session.create(), nil), events)
+    assert(not quit.closed and quit.values.pending == "close" and quit.values.source == "print 1\n")
+    push(events, {kind: "click", id: "discard"})
+    assert(gui.replay(editor.application(smoke_update, session.create(), nil), events).closed)
     let found = gui.replay(editor.application(smoke_update, session.create(), nil), [
-        {kind: "change", id: "source", value: "# λ🙂 λ🙂\nλ🙂"},
+        {kind: "change", id: "document_source_1", value: "# λ🙂 λ🙂\nλ🙂"},
         {kind: "shortcut", id: "find_toggle"},
         {kind: "change", id: "find_query", value: "λ🙂"},
         {kind: "shortcut", id: "find_next"},

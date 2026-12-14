@@ -1,11 +1,11 @@
 [package]
 name = "jge"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2026"
 entry = "src/main.ject"
 
 [dependencies]
-jgui = { git = "https://github.com/riffifi/ject-jgui", rev = "486677e3bd0076fe56d7da19da78342b85571134" }
+jgui = { git = "https://github.com/riffifi/ject-jgui.git", rev = "dc3b8ff580f85e27d0846f21449aca5d2ae24989" }
 
 [security]
 trusted-native = ["jgui"]
