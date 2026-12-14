@@ -1,0 +1,109 @@
+# The active editor publishes its source to application state. Before switching
+# tabs, snapshot the active document; each tab has its own permanent widget ID.
+import "string" as text
+
+const LIMIT = 8
+
+fn document(id, path, bytes)
+    let normalized = text.replace_all(bytes, "\r\n", "\n")
+    let crlf = normalized != bytes and not text.contains_str(text.replace_all(bytes, "\r\n", ""), "\n")
+    return {id: id, path: path, source: normalized, saved_source: normalized, disk_source: bytes, crlf: crlf}
+end
+
+export fn create()
+    return {active: 1, serial: 1, tabs: [document(1, nil, "")]}
+end
+
+export fn widget(id)
+    return "document_source_" + id
+end
+
+export fn current(deck)
+    for tab in deck.tabs
+        if tab.id == deck.active
+            return tab
+        end
+    end
+    return nil
+end
+
+export fn dirty(tab)
+    return tab.source != tab.saved_source
+end
+
+export fn with_current(deck, tab)
+    let next = []
+    for previous in deck.tabs
+        if previous.id == deck.active
+            push(next, tab)
+        else
+            push(next, previous)
+        end
+    end
+    return {active: deck.active, serial: deck.serial, tabs: next}
+end
+
+export fn choose(deck, id)
+    for tab in deck.tabs
+        if tab.id == id
+            return {active: id, serial: deck.serial, tabs: deck.tabs}
+        end
+    end
+    return deck
+end
+
+export fn open(deck, path, bytes)
+    for tab in deck.tabs
+        if path != nil and tab.path == path
+            return {ok: true, deck: choose(deck, tab.id), existing: true}
+        end
+    end
+    let used = len(deck.tabs)
+    let active = current(deck)
+    let empty = used == 1 and active.path == nil and active.source == ""
+    if used >= LIMIT and not empty
+        return {ok: false, message: "Eight tabs are open. Close one before opening another."}
+    end
+    let next = []
+    if not empty
+        for tab in deck.tabs
+            push(next, tab)
+        end
+    end
+    let id = deck.serial + 1
+    push(next, document(id, path, bytes))
+    return {ok: true, deck: {active: id, serial: id, tabs: next}, existing: false}
+end
+
+export fn close_current(deck, confirmed=false)
+    let active = current(deck)
+    if dirty(active) and not confirmed
+        return {ok: false, reason: "dirty"}
+    end
+    let next = []
+    let index = 0
+    for tab in deck.tabs
+        if tab.id == active.id
+            index = len(next)
+        else
+            push(next, tab)
+        end
+    end
+    if len(next) == 0
+        let id = deck.serial + 1
+        return {ok: true, deck: {active: id, serial: id, tabs: [document(id, nil, "")]}}
+    end
+    if index == len(next)
+        index = index - 1
+    end
+    return {ok: true, deck: {active: next[index].id, serial: deck.serial, tabs: next}}
+end
+
+export fn first_dirty(deck)
+    for tab in deck.tabs
+        if dirty(tab)
+            return tab.id
+        end
+    end
+    return nil
+end
