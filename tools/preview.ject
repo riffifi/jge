@@ -15,7 +15,8 @@ state.status = "Check passed"
 state.output_open = true
 state.output = "Moscow  /  101.7 MHz\nSalvador  /  101.7 MHz\n"
 let args = system.args()
-let toolbar_preview = len(args) == 1 and args[0] == "--toolbar"
+let editing_preview = len(args) == 1 and args[0] == "--editing"
+let toolbar_preview = (len(args) == 1 and args[0] == "--toolbar") or editing_preview
 if len(args) == 1 and (args[0] == "--tabs" or args[0] == "--workspace" or toolbar_preview)
     let archived = tabs.open(state.deck, "/preview/stations.ject", "let stations = []")
     let parked = tabs.current(archived.deck)
@@ -35,7 +36,11 @@ if toolbar_preview or (len(args) == 1 and args[0] == "--workspace")
         {name:"tests/radio_log.ject",path:"/preview/tests/radio_log.ject"}
     ]
 end
-if toolbar_preview
+if editing_preview
+    state.more_open = true
+    state.output_open = false
+    state.status = "Tab indents source"
+elseif toolbar_preview
     state.output_open = true
     state.status = "Run complete"
 elseif len(args) == 1 and args[0] == "--workspace"

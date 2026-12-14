@@ -37,6 +37,12 @@ for tool in commands
 end
 let bindings = editor.application(nil, state, nil).shortcuts
 assert(bindings["F5"] == "run" and bindings["Primary+Shift+R"] == "stop" and bindings["F6"] == "check")
+assert(bindings["Primary+M"] == "focus_navigation")
+let focus_mode = dispatch(state, "shortcut", "focus_navigation")
+assert(focus_mode.set.tab_navigation and focus_mode.focus == "document_source_1")
+state.tab_navigation = focus_mode.set.tab_navigation
+assert(not dispatch(state, "shortcut", "focus_navigation").set.tab_navigation)
+state.tab_navigation = false
 assert(dispatch(state, "shortcut", "open_file").dialog.kind == "open")
 state.picker = "open"
 let open_file = dispatch(state, "dialog", "open_file", {status: "selected", path: "/tmp/example.ject"})

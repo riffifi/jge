@@ -160,6 +160,8 @@ export fn view(state)
         let id = tabs.widget(tab.id)
         let editor = gui.multiline(id, "Ject source", tab.source, buffer_key="tab:" + tab.id, syntax="ject")
         editor.line_numbers = true
+        editor.code_editing = true
+        editor.tab_navigation = state.tab_navigation
         editor.fill = true
         editor.retain_buffer = true
         editor.visible = live
@@ -200,7 +202,9 @@ export fn view(state)
     let more = gui.visible(row([
         gui.with_tooltip(action("save_as", "Save As…", available), "Save a new file without overwriting another"),
         gui.with_tooltip(action("goto_toggle", "Go to Line…", available), "Jump to a source line (Ctrl+G)"),
-        gui.with_tooltip(action("close_tab", "Close Tab", available), "Close the current tab (Ctrl+W)")
+        gui.with_tooltip(action("close_tab", "Close Tab", available), "Close the current tab (Ctrl+W)"),
+        gui.with_tooltip(action("focus_navigation", if state.tab_navigation then "Use Tab to Indent" else "Use Tab to Move Focus" end, true),
+            "Switch Tab between editing and keyboard navigation (Ctrl+M)")
     ]), state.more_open)
     let confirm = gui.visible(gui.group("Save changes to " + session.name(state.path) + "?", [
         row([
@@ -500,7 +504,11 @@ export fn update(event, disk, executable=nil)
         end
         return nil
     end
-    if event.id == "more_toggle"
+    if event.id == "focus_navigation"
+        let next = not state.tab_navigation
+        let status = if next then "Tab moves focus" else "Tab indents source" end
+        return {set: {tab_navigation: next, status: status}, focus: source_id(state)}
+    elseif event.id == "more_toggle"
         return {set: {more_open: not state.more_open}}
     elseif event.id == "files_toggle"
         return {set: {files_open: not state.files_open}}
@@ -614,5 +622,5 @@ export fn application(handler, initial, executable)
     return gui.application("jGE", view, handler, state=initial,
         width=1060, height=800, theme="studio", confirm_close=true, runner_executable=executable,
         shortcuts={"Primary+W": "close_tab", "Primary+N": "new_file", "Primary+O": "open_file", "Primary+S": "save_file",
-                   "Primary+Shift+S": "save_as", "Primary+G": "goto_toggle", "Primary+F": "find_toggle", "Primary+B": "files_toggle", "F3": "find_next", "Shift+F3": "find_previous", "F6": "check", "Primary+Shift+O": "output_toggle", "F5": "run", "Primary+Shift+R": "stop"})
+                   "Primary+Shift+S": "save_as", "Primary+G": "goto_toggle", "Primary+F": "find_toggle", "Primary+B": "files_toggle", "Primary+M": "focus_navigation", "F3": "find_next", "Shift+F3": "find_previous", "F6": "check", "Primary+Shift+O": "output_toggle", "F5": "run", "Primary+Shift+R": "stop"})
 end
