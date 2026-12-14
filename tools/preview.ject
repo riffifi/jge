@@ -4,6 +4,7 @@ import "system" as system
 import "@native/jge" as disk
 import "../src/editor.ject" as editor
 import "../src/session.ject" as session
+import "../src/tabs.ject" as tabs
 
 let state = session.create()
 state.source = "# Tiny radio log\nfn station(city, frequency)\n    return city + \"  /  \" + frequency + \" MHz\"\nend\n\nlet cities = [\"Moscow\", \"Salvador\"]\nfor city in cities\n    print station(city, 101.7)\nend\n"
@@ -14,6 +15,16 @@ state.status = "Check passed"
 state.output_open = true
 state.output = "Moscow  /  101.7 MHz\nSalvador  /  101.7 MHz\n"
 let args = system.args()
+if len(args) == 1 and args[0] == "--tabs"
+    let archived = tabs.open(state.deck, "/preview/stations.ject", "let stations = []")
+    let parked = tabs.current(archived.deck)
+    parked.source = "let stations = [101.7]"
+    let updated = tabs.with_current(archived.deck, parked)
+    state.deck = tabs.open(updated, state.path, state.source).deck
+    state.status = "Two documents open"
+    state.output_open = false
+end
+let focus_id = tabs.widget(state.deck.active)
 if len(args) == 1 and args[0] == "--find"
     state.find_open = true
     state.find_query = "station"
@@ -21,7 +32,7 @@ if len(args) == 1 and args[0] == "--find"
     let hit = disk.find(state.source, state.find_query, 1, false)
     assert(hit.ok and hit.index == 2)
     state.status = "Match " + hit.index + " of " + hit.count
-    print io.to_json({nodes: editor.view(state), state: state, selection: hit})
+    print io.to_json({nodes: editor.view(state), state: state, focus_id: focus_id, selection: hit})
 else
-    print io.to_json({nodes: editor.view(state), state: state})
+    print io.to_json({nodes: editor.view(state), state: state, focus_id: focus_id})
 end
