@@ -45,6 +45,7 @@ export fn view(state)
         action("save_file", "Save", available),
         action("save_as", "Save as", available),
         action("goto_toggle", "Go to line", available),
+        action("find_toggle", "Find", available),
         gui.spacer(8),
         action("check", "Check", runnable),
         gui.with_tooltip(action("run", "Run", runnable, true), "Run the saved file (F5)"),
@@ -62,6 +63,12 @@ export fn view(state)
         action("goto", "Go", true, true),
         action("goto_cancel", "Cancel", true)
     ]), state.goto_open)
+    let find_bar = gui.visible(row([
+        input("find_query", "Find in source (case-sensitive)", "find_next"),
+        action("find_previous", "Previous", true),
+        action("find_next", "Next", true, true),
+        action("find_close", "Close", true)
+    ]), state.find_open)
     let pane = gui.output("output_pane", "Output", state.output, 146)
     let console = gui.column([])
     if state.repl_mode
@@ -91,6 +98,7 @@ export fn view(state)
         controls,
         confirm,
         gutter_prompt,
+        find_bar,
         row([
             caption(session.name(state.path) + file_mark, true),
             action("output_toggle", if state.output_open and not state.repl_mode then "Hide output" else "Output" end, true),
@@ -209,6 +217,23 @@ fn repl_action(state, event, disk, executable)
     return {set: {repl_active: result.running, repl_line: line, repl_text: result.text, status: status}}
 end
 
+fn find_action(state, event, disk)
+    if event.id == "find_toggle"
+        return {set: {find_open: true, goto_open: false}, focus: "find_query"}
+    elseif event.id == "find_close"
+        return {set: {find_open: false}, focus: "source"}
+    elseif state.find_open
+        let hit = disk.find(state.source, state.find_query, state.find_index, event.id == "find_previous")
+        if not hit.ok
+            return {set: {status: hit.message}}
+        elseif hit.count == 0
+            return {set: {find_index: 0, status: "No matches."}}
+        end
+        return {set: {find_index: hit.index, status: "Match " + hit.index + " of " + hit.count},
+            focus: {id: "source", line: hit.line, column: hit.column, end_column: hit.end_column}}
+    end
+end
+
 export fn update(event, disk, executable=nil)
     let state = event.values
     if event.kind == "close-request"
@@ -229,6 +254,8 @@ export fn update(event, disk, executable=nil)
             status = status + " • Output truncated"
         end
         return {set: {job: nil, output: result, status: status}}
+    elseif event.kind == "change" and (event.id == "source" or event.id == "find_query")
+        return {set: {find_index: 0}}
     elseif event.kind != "click" and event.kind != "shortcut"
         return nil
     end
@@ -245,13 +272,15 @@ export fn update(event, disk, executable=nil)
         end
         return nil
     end
-    if event.id == "output_toggle"
+    if text.starts_with(event.id, "find_")
+        return find_action(state, event, disk)
+    elseif event.id == "output_toggle"
         return {set: {repl_mode: false, output_open: state.repl_mode or not state.output_open}}
     elseif event.id == "goto_toggle" or event.id == "goto_cancel"
         if state.goto_open
             return {set: {goto_open: false}, focus: "source"}
         end
-        return {set: {goto_open: true, goto_text: ""}, focus: "goto_text"}
+        return {set: {goto_open: true, goto_text: "", find_open: false}, focus: "goto_text"}
     elseif event.id == "goto"
         let target = trim(state.goto_text)
         if len(target) > 7 or not text.is_numeric(target)
@@ -297,5 +326,5 @@ export fn application(handler, initial, executable)
     return gui.application("jGE", view, handler, state=initial,
         width=1060, height=800, theme="studio", confirm_close=true, runner_executable=executable,
         shortcuts={"Primary+N": "new_file", "Primary+O": "open_file", "Primary+S": "save_file",
-                   "Primary+Shift+S": "save_as", "Primary+G": "goto_toggle", "Primary+Shift+O": "output_toggle", "F5": "run"})
+                   "Primary+Shift+S": "save_as", "Primary+G": "goto_toggle", "Primary+F": "find_toggle", "F3": "find_next", "Shift+F3": "find_previous", "Primary+Shift+O": "output_toggle", "F5": "run"})
 end
