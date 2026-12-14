@@ -10,12 +10,8 @@ fn action(id, caption, enabled, primary=false)
     return button
 end
 
-fn command(id, label, icon, enabled, primary=false)
-    return gui.with_icon(action(id, label, enabled, primary), icon)
-end
-
-fn icon_tool(id, label, icon, tooltip, enabled)
-    return gui.with_tooltip(gui.with_icon(action(id, label, enabled), icon, icon_only=true), tooltip)
+fn icon_tool(id, label, icon, tooltip, enabled, primary=false)
+    return gui.with_tooltip(gui.with_icon(action(id, label, enabled, primary), icon, icon_only=true), tooltip)
 end
 
 fn rule()
@@ -184,22 +180,22 @@ export fn view(state)
     let file_controls = row([
         icon_tool("new_file", "New", "file-plus", "New file (Ctrl+N)", available),
         icon_tool("open_file", "Open", "folder-open", "Open file (Ctrl+O)", available),
-        icon_tool("save_file", "Save", "save", "Save file (Ctrl+S)", available)
+        icon_tool("save_file", "Save", "save", "Save file (Ctrl+S)", available),
+        icon_tool("find_toggle", "Find", "search", "Find in source (Ctrl+F)", available)
+    ])
+    let run_controls = row([
+        icon_tool("run", "Run", "play", "Run the saved file (F5)", runnable, true),
+        icon_tool("stop", "Stop", "square", "Stop the current command (Shift+F5)", state.job != nil)
     ])
     let navigation_controls = row([
         gui.with_tooltip(action("files_toggle", "Files", true), "Show or hide project files (Ctrl+B)"),
-        icon_tool("find_toggle", "Find", "search", "Find in source (Ctrl+F)", available),
-        gui.with_tooltip(action("more_toggle", "More", available), "Save As, Go to Line, and close tab")
-    ])
-    let run_controls = row([
-        gui.with_tooltip(action("check", "Check", available), "Check the unsaved buffer (F6)"),
-        gui.with_tooltip(command("run", "Run", "play", runnable, true), "Run the saved file (F5)"),
-        icon_tool("stop", "Stop", "square", "Stop the current command", state.job != nil)
+        gui.with_tooltip(action("more_toggle", "More", available), "Save As, Go to Line, and close tab"),
+        gui.with_tooltip(action("check", "Check", available), "Check the unsaved buffer (F6)")
     ])
     file_controls.hug = true
-    navigation_controls.hug = true
     run_controls.hug = true
-    let controls = row([file_controls, navigation_controls, caption(""), run_controls])
+    navigation_controls.hug = true
+    let controls = row([file_controls, run_controls, navigation_controls])
     controls.spacing = 12
     let more = gui.visible(row([
         gui.with_tooltip(action("save_as", "Save As…", available), "Save a new file without overwriting another"),
@@ -618,5 +614,5 @@ export fn application(handler, initial, executable)
     return gui.application("jGE", view, handler, state=initial,
         width=1060, height=800, theme="studio", confirm_close=true, runner_executable=executable,
         shortcuts={"Primary+W": "close_tab", "Primary+N": "new_file", "Primary+O": "open_file", "Primary+S": "save_file",
-                   "Primary+Shift+S": "save_as", "Primary+G": "goto_toggle", "Primary+F": "find_toggle", "Primary+B": "files_toggle", "F3": "find_next", "Shift+F3": "find_previous", "F6": "check", "Primary+Shift+O": "output_toggle", "F5": "run"})
+                   "Primary+Shift+S": "save_as", "Primary+G": "goto_toggle", "Primary+F": "find_toggle", "Primary+B": "files_toggle", "F3": "find_next", "Shift+F3": "find_previous", "F6": "check", "Primary+Shift+O": "output_toggle", "F5": "run", "Shift+F5": "stop"})
 end
