@@ -10,6 +10,10 @@ fn action(id, caption, enabled, primary=false)
     return button
 end
 
+fn command(id, label, icon, enabled, primary=false)
+    return gui.with_icon(action(id, label, enabled, primary), icon)
+end
+
 fn rule()
     let node = gui.separator()
     node.visible_rule = true
@@ -117,22 +121,27 @@ export fn view(state)
         if tabs.dirty(tab)
             name = "• " + name
         end
-        push(tab_buttons, action("tab_" + tab.id, name, available, live))
+        let tab_button = action("tab_" + tab.id, name, available)
+        if live
+            tab_button.style = "selected-tab"
+        end
+        let tab_title = if tab.path == nil then name else tab.path end
+        push(tab_buttons, gui.with_tooltip(tab_button, tab_title))
     end
     let tab_strip = gui.wrap(tab_buttons)
     tab_strip.spacing = 4
     let controls = row([
-        action("new_file", "New", available),
-        action("open_file", "Open", available),
-        action("save_file", "Save", available),
+        command("new_file", "New", "file-plus", available),
+        command("open_file", "Open", "folder-open", available),
+        command("save_file", "Save", "save", available),
         action("save_as", "Save as", available),
-        action("close_tab", "Close tab", available),
-        action("goto_toggle", "Go to line", available),
-        action("find_toggle", "Find", available),
+        command("close_tab", "Close tab", "x", available),
+        command("goto_toggle", "Go to line", "hash", available),
+        command("find_toggle", "Find", "search", available),
         gui.spacer(8),
-        action("check", "Check", runnable),
-        gui.with_tooltip(action("run", "Run", runnable, true), "Run the saved file (F5)"),
-        action("stop", "Stop", state.job != nil)
+        command("check", "Check", "check", runnable),
+        gui.with_tooltip(command("run", "Run", "play", runnable, true), "Run the saved file (F5)"),
+        command("stop", "Stop", "square", state.job != nil)
     ])
     let confirm = gui.visible(gui.group("Save changes to " + session.name(state.path) + "?", [
         row([
@@ -185,8 +194,8 @@ export fn view(state)
         find_bar,
         row([
             caption(session.name(state.path) + file_mark, true),
-            action("output_toggle", if state.output_open and not state.repl_mode then "Hide output" else "Output" end, true),
-            action("repl_toggle", if state.repl_mode then "Hide REPL" else "REPL" end, true)
+            command("output_toggle", if state.output_open and not state.repl_mode then "Hide output" else "Output" end, "panel-bottom", true),
+            command("repl_toggle", if state.repl_mode then "Hide REPL" else "REPL" end, "terminal", true)
         ])
     ]
     for editor in editors
