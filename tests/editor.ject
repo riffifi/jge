@@ -54,3 +54,43 @@ state.goto_text = "3"
 assert(dispatch(state, "click", "goto").focus.line == 3)
 state.goto_text = "4"
 assert(dispatch(state, "click", "goto").set.status == "That line doesn’t exist.")
+
+state = session.create()
+state.source = "print missing"
+let checking = dispatch(state, "shortcut", "check")
+assert(checking.runner.kind == "diagnose" and checking.runner.path == "" and checking.runner.source == state.source)
+assert(checking.set.problems_open and checking.set.job == "check")
+state.job = "check"
+let issue = {line: 1, column: 7, end_column: 14, code: "E2001", severity: "error", message: "undefined variable"}
+let checked = dispatch(state, "runner", "check", {status: "ok", diagnostics: [issue], truncated: false})
+assert(checked.set.status == "Check found 1 problem" and len(checked.set.problems) == 1)
+state.job = nil
+state.problems = checked.set.problems
+state.problems_open = true
+let jump = dispatch(state, "click", "problem_1")
+assert(jump.focus.id == "document_source_1" and jump.focus.column == 7 and jump.focus.end_column == 14)
+let changed = dispatch(state, "change", "document_source_1", "print fixed")
+assert(changed.set.diagnostics_stale and len(changed.set.problems) == 0)
+state.diagnostics_stale = true
+state.job = "check"
+let stale = dispatch(state, "runner", "check", {status: "ok", diagnostics: [issue], truncated: false})
+assert(stale.set.job == nil and len(stale.set.problems) == 0)
+
+fn fake_project(_path)
+    return {ok: true, root: "/tmp/example", name: "Example", truncated: false, files: [
+        {name: "src/Hello.ject", path: "/tmp/example/src/Hello.ject"},
+        {name: "tests/math.ject", path: "/tmp/example/tests/math.ject"}
+    ]}
+end
+let workspace = session.create()
+assert(dispatch(workspace, "click", "open_project").dialog.kind == "folder")
+workspace.picker = "folder"
+let chosen = editor.update({values:workspace, kind:"dialog", id:"open_project", value:{status:"selected",path:"/tmp/example"}},
+    {project_files: fake_project, read: fake_read})
+assert(chosen.set.files_open and len(chosen.set.project_files) == 2 and chosen.focus == "project_query")
+workspace.picker = nil
+workspace.project = chosen.set.project
+workspace.project_files = chosen.set.project_files
+workspace.project_query = "HELLO"
+let chosen_file = dispatch(workspace, "click", "project_file_0")
+assert(chosen_file.set.path == "/tmp/example/src/Hello.ject" and len(chosen_file.set.deck.tabs) == 1)
