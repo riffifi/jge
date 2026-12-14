@@ -1,5 +1,7 @@
 # Emit the real widget tree for the native offscreen preview fixture.
 import "io" as io
+import "system" as system
+import "@native/jge" as disk
 import "../src/editor.ject" as editor
 import "../src/session.ject" as session
 
@@ -11,4 +13,15 @@ state.path = "/preview/radio_log.ject"
 state.status = "Check passed"
 state.output_open = true
 state.output = "Moscow  /  101.7 MHz\nSalvador  /  101.7 MHz\n"
-print io.to_json({nodes: editor.view(state), state: state})
+let args = system.args()
+if len(args) == 1 and args[0] == "--find"
+    state.find_open = true
+    state.find_query = "station"
+    state.output_open = false
+    let hit = disk.find(state.source, state.find_query, 1, false)
+    assert(hit.ok and hit.index == 2)
+    state.status = "Match " + hit.index + " of " + hit.count
+    print io.to_json({nodes: editor.view(state), state: state, selection: hit})
+else
+    print io.to_json({nodes: editor.view(state), state: state})
+end
