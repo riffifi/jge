@@ -43,3 +43,14 @@ assert(dispatch(state, "shortcut", "run").runner.path == state.path)
 state.job = "run"
 assert(dispatch(state, "click", "stop").runner.kind == "stop")
 assert(dispatch(state, "runner", "run", {status: "ok", stdout: "hello\n", stderr: "", message: nil, truncated: false}).set.output == "hello\n")
+
+state = session.create()
+assert(not state.output_open)
+assert(dispatch(state, "click", "output_toggle").set.output_open)
+assert(dispatch(state, "shortcut", "goto_toggle").focus == "goto_text")
+state.goto_open = true
+state.source = "one\ntwo\nthree"
+state.goto_text = "3"
+assert(dispatch(state, "click", "goto").focus.line == 3)
+state.goto_text = "4"
+assert(dispatch(state, "click", "goto").set.status == "That line doesn’t exist.")
