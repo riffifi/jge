@@ -79,12 +79,42 @@ fn save_source(path: &Path, text: &str, expected: Option<&str>) -> Result<(), St
     Ok(())
 }
 
+fn find_source(source: &str, query: &str, previous: usize, backwards: bool) -> Result<Value, String> {
+    if source.len() > MAX_SOURCE || query.len() > 1024 || query.contains(['\n', '\r', '\0']) {
+        return Err("Find accepts one line of up to 1 KiB.".into());
+    }
+    if query.is_empty() {
+        return Ok(json!({"ok": true, "count": 0}));
+    }
+    let count = source.match_indices(query).count();
+    if count == 0 {
+        return Ok(json!({"ok": true, "count": 0}));
+    }
+    let index = if backwards {
+        if previous <= 1 || previous > count { count } else { previous - 1 }
+    } else {
+        if previous >= count { 1 } else { previous + 1 }
+    };
+    let (offset, _) = source.match_indices(query).nth(index - 1).unwrap();
+    let prefix = &source[..offset];
+    let row = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
+    let column = prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+    Ok(json!({"ok": true, "count": count, "index": index,
+              "line": row, "column": column, "end_column": column + query.chars().count()}))
+}
+
 fn call(function: &str, args: Vec<Value>, _host: *const ject_native::HostV1) -> Result<Value, String> {
     let arg = |index: usize| args.get(index).and_then(Value::as_str).ok_or("Expected a text argument.".to_string());
     let result = match function {
         "read" => source_path(arg(0)?).and_then(read_source).map(|text| json!({"ok": true, "text": text})),
         "save" => source_path(arg(0)?).and_then(|path| save_source(path, arg(1)?, args.get(2).and_then(Value::as_str)))
             .map(|_| json!({"ok": true})),
+        "find" => find_source(arg(0)?, arg(1)?,
+            args.get(2).and_then(|v| v.as_u64().or_else(|| {
+                let n = v.as_f64()?;
+                (n.fract() == 0. && (0. ..= MAX_SOURCE as f64).contains(&n)).then(|| n as u64)
+            })).and_then(|n| usize::try_from(n).ok()).unwrap_or(0),
+            args.get(3).and_then(Value::as_bool).unwrap_or(false)),
         "repl_start" | "repl_submit" | "repl_read" | "repl_stop" =>
             repl::call(function, args.first().and_then(Value::as_str).unwrap_or_default()),
         _ => return Err(format!("Unknown function {function}")),
@@ -92,11 +122,23 @@ fn call(function: &str, args: Vec<Value>, _host: *const ject_native::HostV1) -> 
     Ok(result.unwrap_or_else(|message| json!({"ok": false, "message": message})))
 }
 
-ject_native::ject_plugin_v2!("jge", ["read", "save", "repl_start", "repl_submit", "repl_read", "repl_stop"], call);
+ject_native::ject_plugin_v2!("jge", ["read", "save", "find", "repl_start", "repl_submit", "repl_read", "repl_stop"], call);
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_wraps_both_directions_and_reports_unicode_columns() {
+        let source = "# λ🙂 λ🙂\nλ🙂";
+        let a = find_source(source, "λ🙂", 0, false).unwrap();
+        assert_eq!((a["count"].as_i64(), a["index"].as_i64()), (Some(3), Some(1)));
+        assert_eq!((a["column"].as_i64(), a["end_column"].as_i64()), (Some(3), Some(5)));
+        let last = find_source(source, "λ🙂", 1, true).unwrap();
+        assert_eq!((last["line"].as_i64(), last["index"].as_i64()), (Some(2), Some(3)));
+        assert_eq!(find_source(source, "λ🙂", 3, false).unwrap()["index"], 1);
+        assert!(find_source(source, "a\nb", 0, false).is_err());
+    }
 
     #[test]
     fn new_file_never_overwrites_an_existing_save_as_target() {

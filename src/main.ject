@@ -17,6 +17,15 @@ if len(args) == 1 and args[0] == "--smoke"
         {kind: "click", id: "discard"}
     ])
     assert(result.values.source == "" and result.values.generation == 1 and not result.closed)
+    let found = gui.replay(editor.application(smoke_update, session.create(), nil), [
+        {kind: "change", id: "source", value: "# λ🙂 λ🙂\nλ🙂"},
+        {kind: "shortcut", id: "find_toggle"},
+        {kind: "change", id: "find_query", value: "λ🙂"},
+        {kind: "shortcut", id: "find_next"},
+        {kind: "shortcut", id: "find_previous"}
+    ])
+    assert(found.values.find_index == 3 and found.values.status == "Match 3 of 3")
+    assert(found.values.source == "# λ🙂 λ🙂\nλ🙂")
     print "jGE replay smoke passed"
     system.exit(0)
 end
