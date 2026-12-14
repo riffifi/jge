@@ -1,0 +1,23 @@
+import "../src/session.ject" as session
+
+let draft = session.create()
+assert(not session.dirty(draft))
+assert(session.request(draft, "close").close)
+assert(session.request(draft, "new").set.generation == 1)
+assert(session.request(draft, "open").dialog.kind == "open")
+draft.source = "print 42\n"
+assert(session.dirty(draft))
+assert(session.request(draft, "new").set.pending == "new")
+assert(session.request(draft, "open").set.pending == "open")
+assert(session.request(draft, "close").set.pending == "close")
+draft.pending = "new"
+assert(session.request(draft, "open") == nil)
+assert(session.follow(draft, "new").set.pending == nil)
+let loaded = session.replace(draft, "/tmp/test.ject", "print 42\n", "Opened.")
+assert(loaded.set.saved_source == loaded.set.source)
+assert(loaded.set.generation == 1)
+assert(loaded.focus == "source")
+assert(session.valid_path("/tmp/typed.ject"))
+assert(not session.valid_path("relative.ject"))
+assert(not session.valid_path("/tmp/other.md"))
+assert(session.name("/tmp/пример.ject") == "пример.ject")
