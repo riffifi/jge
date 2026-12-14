@@ -1,0 +1,17 @@
+[package]
+name = "jge"
+version = "0.1.0"
+edition = "2026"
+entry = "src/main.ject"
+
+[dependencies]
+jgui = { git = "https://github.com/riffifi/ject-jgui", rev = "f9fb879398c8d24a923214eace279e273e547f89" }
+
+[security]
+trusted-native = ["jgui"]
+
+[native]
+language = "rust"
+path = "native"
+abi = "ject-native-2"
+library = "jge"
