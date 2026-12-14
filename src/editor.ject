@@ -2,61 +2,104 @@ import "jgui" as gui
 import "string" as text
 import "./session.ject" as session
 
-fn action(id, caption, enabled)
-    return gui.enabled(gui.button(id, caption), enabled)
+fn action(id, caption, enabled, primary=false)
+    let button = gui.enabled(gui.button(id, caption), enabled)
+    button.compact = true
+    button.style = if primary then "accent" else "quiet" end
+    return button
+end
+
+fn rule()
+    let node = gui.separator()
+    node.visible_rule = true
+    return node
+end
+
+fn caption(value, mono=false)
+    let node = gui.label(value)
+    node.role = if mono then "mono" else "caption" end
+    return node
+end
+
+fn input(id, label, command)
+    let field = gui.text_input(id, label, "")
+    field.submit = command
+    return field
+end
+
+fn row(children)
+    let bar = gui.row(children)
+    bar.spacing = 6
+    return bar
 end
 
 export fn view(state)
     let available = state.job == nil and state.picker == nil and state.pending == nil
     let runnable = available and state.path != nil and not session.dirty(state)
     let source = gui.multiline("source", "Ject source", "", buffer_key="buffer:" + state.generation, syntax="ject")
-    source.height = 342
-    let file_mark = if session.dirty(state) then "  •  Modified" else "" end
-    let controls = gui.row([
+    source.line_numbers = true
+    source.fill = true
+    let controls = row([
         action("new_file", "New", available),
-        action("open_file", "Open…", available),
+        action("open_file", "Open", available),
         action("save_file", "Save", available),
-        action("save_as", "Save As…", available),
-        gui.spacer(16),
+        action("save_as", "Save as", available),
+        action("goto_toggle", "Go to line", available),
+        gui.spacer(8),
         action("check", "Check", runnable),
-        action("run", "Run", runnable),
-        action("stop", "Stop", state.job != nil),
-        gui.spacer(16),
-        gui.button("repl_toggle", if state.repl_mode then "Show output" else "Ject REPL" end)
+        gui.with_tooltip(action("run", "Run", runnable, true), "Run the saved file (F5)"),
+        action("stop", "Stop", state.job != nil)
     ])
     let confirm = gui.visible(gui.group("Unsaved changes", [
-        gui.label("Save this document before continuing?"),
-        gui.row([
-            gui.button("save_first", "Save and continue"),
-            gui.button("discard", "Discard changes"),
-            gui.button("cancel", "Keep editing")
+        row([
+            action("save_first", "Save and continue", true, true),
+            action("discard", "Discard changes", true),
+            action("cancel", "Keep editing", true)
         ])
     ]), state.pending != nil and state.picker == nil)
-    let console = gui.output("output_pane", "Output", state.output, 145)
-    let console_widgets = [gui.label(state.status), console]
+    let gutter_prompt = gui.visible(row([
+        input("goto_text", "Line number", "goto"),
+        action("goto", "Go", true, true),
+        action("goto_cancel", "Cancel", true)
+    ]), state.goto_open)
+    let pane = gui.output("output_pane", "Output", state.output, 146)
+    let console = gui.column([])
     if state.repl_mode
-        console_widgets = [
-            gui.row([
-                action("repl_start", "Start session", not state.repl_active),
+        console = gui.column([
+            row([
+                action("repl_start", "Start session", not state.repl_active, true),
                 action("repl_refresh", "Refresh output", true),
                 action("repl_stop", "End session", state.repl_active)
             ]),
-            gui.output("repl_pane", "Ject session", state.repl_text, 145),
-            gui.row([
-                gui.enabled(gui.text_input("repl_line", "Ject input", ""), state.repl_active),
-                action("repl_send", "Evaluate", state.repl_active)
-            ]),
-            gui.label(state.status)
-        ]
+            gui.output("repl_pane", "Ject session", state.repl_text, 120),
+            row([
+                gui.enabled(input("repl_line", "Ject input", "repl_send"), state.repl_active),
+                action("repl_send", "Evaluate", state.repl_active, true)
+            ])
+        ])
+    elseif state.output_open
+        console = gui.column([caption("OUTPUT"), pane])
     end
+    console.spacing = 4
+    let is_dirty = session.dirty(state)
+    let file_mark = if is_dirty then " • modified" else "" end
+    let mode = if state.crlf then "CRLF" else "LF" end
+    let info = "Ject  /  UTF-8  /  " + mode + "  /  " + (text.count(state.source, "\n") + 1) + " lines"
     return [
-        gui.row([gui.heading("jGE"), gui.badge("JECT EDITOR")]),
+        row([caption("jGE  /  SOURCE", true), caption(state.status)]),
+        rule(),
         controls,
         confirm,
-        gui.label(session.name(state.path) + file_mark),
+        gutter_prompt,
+        row([
+            caption(session.name(state.path) + file_mark, true),
+            action("output_toggle", if state.output_open and not state.repl_mode then "Hide output" else "Output" end, true),
+            action("repl_toggle", if state.repl_mode then "Hide REPL" else "REPL" end, true)
+        ]),
         source,
-        gui.separator(),
-        gui.column(console_widgets)
+        gui.visible(console, state.repl_mode or state.output_open),
+        rule(),
+        caption(info)
     ]
 end
 
@@ -134,7 +177,7 @@ end
 
 fn repl_action(state, event, disk, executable)
     if event.id == "repl_toggle"
-        return {set: {repl_mode: not state.repl_mode}}
+        return {set: {repl_mode: not state.repl_mode, output_open: false}}
     end
     let result = nil
     if event.id == "repl_start"
@@ -202,7 +245,24 @@ export fn update(event, disk, executable=nil)
         end
         return nil
     end
-    if text.starts_with(event.id, "repl_")
+    if event.id == "output_toggle"
+        return {set: {repl_mode: false, output_open: state.repl_mode or not state.output_open}}
+    elseif event.id == "goto_toggle" or event.id == "goto_cancel"
+        if state.goto_open
+            return {set: {goto_open: false}, focus: "source"}
+        end
+        return {set: {goto_open: true, goto_text: ""}, focus: "goto_text"}
+    elseif event.id == "goto"
+        let target = trim(state.goto_text)
+        if len(target) > 7 or not text.is_numeric(target)
+            return {set: {status: "Enter a whole line number."}}
+        end
+        let line = to_int(target)
+        if line < 1 or line > text.count(state.source, "\n") + 1
+            return {set: {status: "That line doesn’t exist."}}
+        end
+        return {set: {goto_open: false, status: "Line " + line}, focus: {id: "source", line: line}}
+    elseif text.starts_with(event.id, "repl_")
         return repl_action(state, event, disk, executable)
     end
     if state.job != nil
@@ -228,14 +288,14 @@ export fn update(event, disk, executable=nil)
             return {set: {status: "Disk copy changed. Reopen or Save As before using Check or Run."}}
         end
         return {runner: {kind: event.id, id: event.id, path: state.path}, set: {
-            job: event.id, output: "", repl_mode: false, status: "Ject is working…"
+            job: event.id, output: "", repl_mode: false, output_open: true, status: "Ject is working…"
         }}
     end
 end
 
 export fn application(handler, initial, executable)
     return gui.application("jGE", view, handler, state=initial,
-        width=1060, height=800, theme="midnight", confirm_close=true, runner_executable=executable,
+        width=1060, height=800, theme="studio", confirm_close=true, runner_executable=executable,
         shortcuts={"Primary+N": "new_file", "Primary+O": "open_file", "Primary+S": "save_file",
-                   "Primary+Shift+S": "save_as", "F5": "run"})
+                   "Primary+Shift+S": "save_as", "Primary+G": "goto_toggle", "Primary+Shift+O": "output_toggle", "F5": "run"})
 end

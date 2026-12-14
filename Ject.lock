@@ -3,15 +3,15 @@ version = 3
 
 [[package]]
 name = "jge"
-version = "0.1.0"
+version = "0.2.0"
 source = "root"
 dependencies = ["jgui"]
 native = true
 
 [[package]]
 name = "jgui"
-version = "0.10.0"
-source = "git+https://github.com/riffifi/ject-jgui#f9fb879398c8d24a923214eace279e273e547f89"
-checksum = "e71828105dc95d779a0c1ff23567485f1ecafbc08ec2b3203070155f5f7a3452"
+version = "0.11.0"
+source = "git+https://github.com/riffifi/ject-jgui#4628c71ea5f30ebbc03fc976cbfae4d715ac11e1"
+checksum = "784984acc2adf4936943be56de713f15ce8b8f20693bc75971cb2c0cb652fb4c"
 dependencies = []
 native = true

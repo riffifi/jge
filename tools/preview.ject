@@ -8,6 +8,7 @@ state.source = "# Tiny radio log\nfn station(city, frequency)\n    return city +
 state.saved_source = state.source
 state.disk_source = state.source
 state.path = "/preview/radio_log.ject"
-state.status = "Run • ok"
+state.status = "Check passed"
+state.output_open = true
 state.output = "Moscow  /  101.7 MHz\nSalvador  /  101.7 MHz\n"
 print io.to_json({nodes: editor.view(state), state: state})
