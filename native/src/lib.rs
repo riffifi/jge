@@ -1,4 +1,5 @@
 mod repl;
+mod project;
 
 use serde_json::{json, Value};
 use std::fs::{self, OpenOptions};
@@ -106,6 +107,7 @@ fn find_source(source: &str, query: &str, previous: usize, backwards: bool) -> R
 fn call(function: &str, args: Vec<Value>, _host: *const ject_native::HostV1) -> Result<Value, String> {
     let arg = |index: usize| args.get(index).and_then(Value::as_str).ok_or("Expected a text argument.".to_string());
     let result = match function {
+        "project_files" => project::list(arg(0)?),
         "read" => source_path(arg(0)?).and_then(read_source).map(|text| json!({"ok": true, "text": text})),
         "save" => source_path(arg(0)?).and_then(|path| save_source(path, arg(1)?, args.get(2).and_then(Value::as_str)))
             .map(|_| json!({"ok": true})),
@@ -122,7 +124,7 @@ fn call(function: &str, args: Vec<Value>, _host: *const ject_native::HostV1) -> 
     Ok(result.unwrap_or_else(|message| json!({"ok": false, "message": message})))
 }
 
-ject_native::ject_plugin_v2!("jge", ["read", "save", "find", "repl_start", "repl_submit", "repl_read", "repl_stop"], call);
+ject_native::ject_plugin_v2!("jge", ["read", "save", "find", "project_files", "repl_start", "repl_submit", "repl_read", "repl_stop"], call);
 
 #[cfg(test)]
 mod tests {

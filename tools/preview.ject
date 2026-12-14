@@ -15,7 +15,7 @@ state.status = "Check passed"
 state.output_open = true
 state.output = "Moscow  /  101.7 MHz\nSalvador  /  101.7 MHz\n"
 let args = system.args()
-if len(args) == 1 and args[0] == "--tabs"
+if len(args) == 1 and (args[0] == "--tabs" or args[0] == "--workspace")
     let archived = tabs.open(state.deck, "/preview/stations.ject", "let stations = []")
     let parked = tabs.current(archived.deck)
     parked.source = "let stations = [101.7]"
@@ -23,6 +23,20 @@ if len(args) == 1 and args[0] == "--tabs"
     state.deck = tabs.open(updated, state.path, state.source).deck
     state.status = "Two documents open"
     state.output_open = false
+end
+if len(args) == 1 and args[0] == "--workspace"
+    state.files_open = true
+    state.project = "/preview"
+    state.project_name = "Radio Log"
+    state.project_files = [
+        {name:"radio_log.ject",path:"/preview/radio_log.ject"},
+        {name:"stations.ject",path:"/preview/stations.ject"},
+        {name:"tests/radio_log.ject",path:"/preview/tests/radio_log.ject"}
+    ]
+    state.source = state.source + "\nprint station(missing, 89.1)\n"
+    state.problems_open = true
+    state.problems = [{line: 11, column: 15, end_column: 16, code: "E2001", severity: "error", message: "undefined variable `missing`"}]
+    state.status = "Check found 1 problem"
 end
 let focus_id = tabs.widget(state.deck.active)
 if len(args) == 1 and args[0] == "--find"
@@ -33,6 +47,8 @@ if len(args) == 1 and args[0] == "--find"
     assert(hit.ok and hit.index == 2)
     state.status = "Match " + hit.index + " of " + hit.count
     print io.to_json({nodes: editor.view(state), state: state, focus_id: focus_id, selection: hit})
+elseif len(args) == 1 and args[0] == "--workspace"
+    print io.to_json({nodes: editor.view(state), state: state, focus_id: focus_id, selection: state.problems[0]})
 else
     print io.to_json({nodes: editor.view(state), state: state, focus_id: focus_id})
 end
