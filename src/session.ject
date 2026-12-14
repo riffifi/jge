@@ -1,0 +1,64 @@
+# State for a single-buffer editor. Keep the disk snapshot separate from the
+# native editable value so typing, undo, and save can recompute dirty state.
+import "string" as text
+
+export fn create()
+    return {
+        source: "", saved_source: "", disk_source: "", crlf: false, path: nil, generation: 0,
+        pending: nil, picker: nil, job: nil, output: "",
+        repl_mode: false, repl_active: false, repl_line: "", repl_text: "",
+        status: "Ready • New document"
+    }
+end
+
+export fn dirty(state)
+    return state.source != state.saved_source
+end
+
+export fn valid_path(path)
+    return path != nil and type_of(path) == "string" and text.starts_with(path, "/") and text.ends_with(path, ".ject")
+end
+
+export fn name(path)
+    if path == nil
+        return "untitled.ject"
+    end
+    let parts = split(path, "/")
+    return parts[len(parts) - 1]
+end
+
+export fn replace(state, path, source, status)
+    let normalized = text.replace_all(source, "\r\n", "\n")
+    let crlf = normalized != source and not text.contains_str(text.replace_all(source, "\r\n", ""), "\n")
+    return {
+        set: {
+            source: normalized, saved_source: normalized, disk_source: source, crlf: crlf, path: path,
+            generation: state.generation + 1, pending: nil, picker: nil,
+            output: "", status: status
+        },
+        focus: "source"
+    }
+end
+
+export fn follow(state, command)
+    if command == "close"
+        return {close: true}
+    elseif command == "new"
+        return replace(state, nil, "", "Ready • New document")
+    elseif command == "open"
+        return {
+            set: {pending: nil, picker: "open", status: "Choose a Ject source file."},
+            dialog: {kind: "open", id: "open_file", title: "Open Ject source"}
+        }
+    end
+end
+
+export fn request(state, command)
+    if state.job != nil or state.picker != nil or state.pending != nil
+        return nil
+    end
+    if dirty(state)
+        return {set: {pending: command, status: "This document has unsaved changes."}}
+    end
+    return follow(state, command)
+end

@@ -1,0 +1,45 @@
+import "../src/editor.ject" as editor
+import "../src/session.ject" as session
+
+fn fake_read(_path)
+    return {ok: true, text: "print 123\n"}
+end
+
+fn fake_save(path, _source, _expected)
+    if path == "/tmp/unwritable.ject"
+        return {ok: false, message: "Disk is full."}
+    end
+    return {ok: true}
+end
+
+fn dispatch(state, kind, id, value=nil)
+    return editor.update({values: state, kind: kind, id: id, value: value}, {read: fake_read, save: fake_save})
+end
+
+let state = session.create()
+assert(len(editor.view(state)) > 5)
+assert(dispatch(state, "shortcut", "open_file").dialog.kind == "open")
+state.picker = "open"
+let open_file = dispatch(state, "dialog", "open_file", {status: "selected", path: "/tmp/example.ject"})
+assert(open_file.set.source == "print 123\n")
+assert(open_file.set.source == open_file.set.saved_source)
+state = session.create()
+state.source = "print 321\n"
+assert(dispatch(state, "close-request", "window").set.pending == "close")
+state.pending = "close"
+assert(dispatch(state, "click", "cancel").set.pending == nil)
+assert(dispatch(state, "click", "discard").close)
+assert(dispatch(state, "click", "save_first").dialog.kind == "save")
+state.picker = "save"
+let fail_save = dispatch(state, "dialog", "save_path", {status: "selected", path: "/tmp/unwritable.ject"})
+assert(fail_save.set.status == "Save failed • Disk is full.")
+let ok_save = dispatch(state, "dialog", "save_path", {status: "selected", path: "/tmp/saved.ject"})
+assert(ok_save.close)
+assert(ok_save.set.saved_source == state.source)
+state = session.create()
+state.path = "/tmp/example.ject"
+state.disk_source = "print 123\n"
+assert(dispatch(state, "shortcut", "run").runner.path == state.path)
+state.job = "run"
+assert(dispatch(state, "click", "stop").runner.kind == "stop")
+assert(dispatch(state, "runner", "run", {status: "ok", stdout: "hello\n", stderr: "", message: nil, truncated: false}).set.output == "hello\n")

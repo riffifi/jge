@@ -1,0 +1,13 @@
+# Emit the real widget tree for the native offscreen preview fixture.
+import "io" as io
+import "../src/editor.ject" as editor
+import "../src/session.ject" as session
+
+let state = session.create()
+state.source = "# Tiny radio log\nfn station(city, frequency)\n    return city + \"  /  \" + frequency + \" MHz\"\nend\n\nlet cities = [\"Moscow\", \"Salvador\"]\nfor city in cities\n    print station(city, 101.7)\nend\n"
+state.saved_source = state.source
+state.disk_source = state.source
+state.path = "/preview/radio_log.ject"
+state.status = "Run • ok"
+state.output = "Moscow  /  101.7 MHz\nSalvador  /  101.7 MHz\n"
+print io.to_json({nodes: editor.view(state), state: state})
