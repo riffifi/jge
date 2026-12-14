@@ -4,9 +4,11 @@ The source buffer is the main surface, not a card under a banner. There is no
 redundant “jGE / SOURCE” row. The window has four jobs: open/navigate files,
 edit the current file, see results, and show short factual feedback.
 
-- **Toolbar:** one clearly labeled Run action; small groups of familiar file
-  icons have tooltips and accessible names. Use text for actions whose meaning
-  is less obvious from a glyph. Secondary commands must still be discoverable.
+- **Toolbar:** file and search icons come first, then a separate Run/Stop
+  icon pair, then text-only Files, More and Check. Every icon has a tooltip
+  and an accessible name; the Run accent does not replace either. File and
+  execution groups are visually spaced apart; availability comes from state,
+  not from an ambiguous change of glyph.
   [Apple HIG: Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars.md),
   [GNOME HIG: Tooltips](https://developer.gnome.org/hig/patterns/feedback/tooltips.html).
 - **Workspace:** a collapsible file area belongs beside the editor. Tabs sit
