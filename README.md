@@ -2,7 +2,7 @@
 
 A small, native Ject editor. Edit Ject files across tabs, check or run the active file, and read the results without leaving the window. The interface is written in Ject and rendered by Brockmann through JGUI; a small Rust extension handles document I/O. There is no Python backend.
 
-![Native offscreen capture of jGE with the project sidebar, toolbar, and output](docs/toolbar-workspace.png)
+![Native offscreen capture of jGE with the project sidebar and keyboard navigation command in More](docs/editing.png)
 
 *Offscreen native render; not a live desktop capture.* See the [design notes](docs/design.md).
 
@@ -25,6 +25,7 @@ The manifest pins JGUI 0.15.0 and explicitly trusts its native module. Review th
 - **Ject REPL:** start a persistent, separate Ject session, evaluate one line at a time, and refresh for new output. Use a fresh private working directory and clean environment, not the opened project. This is not a security sandbox. Ending the session clears its output and temporary history.
 - **Editor:** familiar file actions use Lucide icons with tooltips and accessible names; the Run and Check actions stay labeled. The gutter tracks visible source lines, the active line is marked, and the editor resizes when you show or hide output. Go to line accepts Enter; the REPL input also submits with Enter.
 - **Find:** Ctrl+F opens case-sensitive Find; Enter or F3 selects the next match, and Shift+F3 selects the previous one. Search wraps through the file without changing the source or undo history.
+- **Editing:** Tab advances to the next four-column stop or indents the selection. Shift+Tab outdents, and Enter keeps the current indentation. Ctrl+M switches Tab between editing and moving focus; the same switch is in More.
 - **Keyboard:** Ctrl+N / O / S for files, Ctrl+W to close the active tab, Ctrl+Shift+S for Save As, Ctrl+G for Go to Line, Ctrl+Shift+O for output, F6 to check, F5 to run, and Ctrl+Shift+R to stop. Undo/redo, cursor and selection stay native.
 
 ![jGE Find selecting one match while keeping the full source visible](docs/find.png)
