@@ -18,6 +18,25 @@ end
 
 let state = session.create()
 assert(len(editor.view(state)) > 5)
+let toolbar = editor.view(state)[0].children
+assert(len(toolbar) == 3)
+let files = toolbar[0].children
+let execution = toolbar[1].children
+let commands = toolbar[2].children
+assert(len(files) == 4 and len(execution) == 2 and len(commands) == 3)
+for tool in files
+    assert(tool.icon_only and tool.text != "" and tool.tooltip != "")
+end
+assert(execution[0].id == "run" and execution[0].icon == "play" and execution[0].icon_only)
+assert(execution[1].id == "stop" and execution[1].icon == "square" and execution[1].icon_only)
+assert(execution[0].text == "Run" and execution[1].text == "Stop")
+assert(not execution[0].enabled and not execution[1].enabled)
+assert(commands[0].text == "Files" and commands[1].text == "More" and commands[2].text == "Check")
+for tool in commands
+    assert(tool.icon == nil and tool.icon_only == nil)
+end
+let bindings = editor.application(nil, state, nil).shortcuts
+assert(bindings["F5"] == "run" and bindings["Primary+Shift+R"] == "stop" and bindings["F6"] == "check")
 assert(dispatch(state, "shortcut", "open_file").dialog.kind == "open")
 state.picker = "open"
 let open_file = dispatch(state, "dialog", "open_file", {status: "selected", path: "/tmp/example.ject"})
@@ -39,9 +58,13 @@ assert(ok_save.set.saved_source == state.source)
 state = session.create()
 state.path = "/tmp/example.ject"
 state.disk_source = "print 123\n"
+assert(editor.view(state)[0].children[1].children[0].enabled)
 assert(dispatch(state, "shortcut", "run").runner.path == state.path)
 state.job = "run"
+assert(not editor.view(state)[0].children[1].children[0].enabled)
+assert(editor.view(state)[0].children[1].children[1].enabled)
 assert(dispatch(state, "click", "stop").runner.kind == "stop")
+assert(dispatch(state, "shortcut", "stop").runner.kind == "stop")
 assert(dispatch(state, "runner", "run", {status: "ok", stdout: "hello\n", stderr: "", message: nil, truncated: false}).set.output == "hello\n")
 
 state = session.create()
