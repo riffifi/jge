@@ -185,7 +185,7 @@ export fn view(state)
     ])
     let run_controls = row([
         icon_tool("run", "Run", "play", "Run the saved file (F5)", runnable, true),
-        icon_tool("stop", "Stop", "square", "Stop the current command (Shift+F5)", state.job != nil)
+        icon_tool("stop", "Stop", "square", "Stop the current command (Ctrl+Shift+R)", state.job != nil)
     ])
     let navigation_controls = row([
         gui.with_tooltip(action("files_toggle", "Files", true), "Show or hide project files (Ctrl+B)"),
@@ -614,5 +614,5 @@ export fn application(handler, initial, executable)
     return gui.application("jGE", view, handler, state=initial,
         width=1060, height=800, theme="studio", confirm_close=true, runner_executable=executable,
         shortcuts={"Primary+W": "close_tab", "Primary+N": "new_file", "Primary+O": "open_file", "Primary+S": "save_file",
-                   "Primary+Shift+S": "save_as", "Primary+G": "goto_toggle", "Primary+F": "find_toggle", "Primary+B": "files_toggle", "F3": "find_next", "Shift+F3": "find_previous", "F6": "check", "Primary+Shift+O": "output_toggle", "F5": "run", "Shift+F5": "stop"})
+                   "Primary+Shift+S": "save_as", "Primary+G": "goto_toggle", "Primary+F": "find_toggle", "Primary+B": "files_toggle", "F3": "find_next", "Shift+F3": "find_previous", "F6": "check", "Primary+Shift+O": "output_toggle", "F5": "run", "Primary+Shift+R": "stop"})
 end
