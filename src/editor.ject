@@ -1,0 +1,241 @@
+import "jgui" as gui
+import "string" as text
+import "./session.ject" as session
+
+fn action(id, caption, enabled)
+    return gui.enabled(gui.button(id, caption), enabled)
+end
+
+export fn view(state)
+    let available = state.job == nil and state.picker == nil and state.pending == nil
+    let runnable = available and state.path != nil and not session.dirty(state)
+    let source = gui.multiline("source", "Ject source", "", buffer_key="buffer:" + state.generation, syntax="ject")
+    source.height = 342
+    let file_mark = if session.dirty(state) then "  •  Modified" else "" end
+    let controls = gui.row([
+        action("new_file", "New", available),
+        action("open_file", "Open…", available),
+        action("save_file", "Save", available),
+        action("save_as", "Save As…", available),
+        gui.spacer(16),
+        action("check", "Check", runnable),
+        action("run", "Run", runnable),
+        action("stop", "Stop", state.job != nil),
+        gui.spacer(16),
+        gui.button("repl_toggle", if state.repl_mode then "Show output" else "Ject REPL" end)
+    ])
+    let confirm = gui.visible(gui.group("Unsaved changes", [
+        gui.label("Save this document before continuing?"),
+        gui.row([
+            gui.button("save_first", "Save and continue"),
+            gui.button("discard", "Discard changes"),
+            gui.button("cancel", "Keep editing")
+        ])
+    ]), state.pending != nil and state.picker == nil)
+    let console = gui.output("output_pane", "Output", state.output, 145)
+    let console_widgets = [gui.label(state.status), console]
+    if state.repl_mode
+        console_widgets = [
+            gui.row([
+                action("repl_start", "Start session", not state.repl_active),
+                action("repl_refresh", "Refresh output", true),
+                action("repl_stop", "End session", state.repl_active)
+            ]),
+            gui.output("repl_pane", "Ject session", state.repl_text, 145),
+            gui.row([
+                gui.enabled(gui.text_input("repl_line", "Ject input", ""), state.repl_active),
+                action("repl_send", "Evaluate", state.repl_active)
+            ]),
+            gui.label(state.status)
+        ]
+    end
+    return [
+        gui.row([gui.heading("jGE"), gui.badge("JECT EDITOR")]),
+        controls,
+        confirm,
+        gui.label(session.name(state.path) + file_mark),
+        source,
+        gui.separator(),
+        gui.column(console_widgets)
+    ]
+end
+
+fn save_dialog(state, next_command)
+    return {
+        set: {picker: "save", pending: next_command, status: "Choose a new .ject filename."},
+        dialog: {kind: "save", id: "save_path", title: "Save Ject source", name: session.name(state.path)}
+    }
+end
+
+fn saved(state, path, next_command, bytes)
+    let reply = {set: {saved_source: state.source, disk_source: bytes, path: path, pending: nil, picker: nil, status: "Saved • " + session.name(path)}}
+    if next_command == "close"
+        reply.close = true
+    elseif next_command == "new"
+        return session.follow(state, next_command)
+    elseif next_command == "open"
+        let next = session.follow(state, next_command)
+        let patch = reply.set
+        patch.picker = next.set.picker
+        patch.status = next.set.status
+        reply.set = patch
+        reply.dialog = next.dialog
+    end
+    return reply
+end
+
+fn write_source(state, disk, path, expected, next_command)
+    if not session.valid_path(path)
+        return {set: {picker: nil, status: "Choose a filename ending in .ject."}}
+    end
+    let bytes = state.source
+    if state.crlf
+        bytes = text.replace_all(bytes, "\n", "\r\n")
+    end
+    let result = disk.save(path, bytes, expected)
+    if not result.ok
+        return {set: {picker: nil, status: "Save failed • " + result.message}}
+    end
+    return saved(state, path, next_command, bytes)
+end
+
+fn save(state, disk, next_command)
+    if state.path == nil
+        return save_dialog(state, next_command)
+    end
+    return write_source(state, disk, state.path, state.disk_source, next_command)
+end
+
+fn on_dialog(state, event, disk)
+    let value = event.value
+    if state.picker == nil
+        return nil
+    end
+    if value.status != "selected"
+        let status = "File selection cancelled."
+        if value.status == "error"
+            status = value.message
+        end
+        return {set: {picker: nil, status: status}}
+    end
+    if state.picker == "save" and event.id == "save_path"
+        return write_source(state, disk, value.path, nil, state.pending)
+    elseif state.picker == "open" and event.id == "open_file"
+        if not session.valid_path(value.path)
+            return {set: {picker: nil, status: "Choose a .ject file."}}
+        end
+        let result = disk.read(value.path)
+        if not result.ok
+            return {set: {picker: nil, status: "Open failed • " + result.message}}
+        end
+        return session.replace(state, value.path, result.text, "Opened • " + session.name(value.path))
+    end
+end
+
+fn repl_action(state, event, disk, executable)
+    if event.id == "repl_toggle"
+        return {set: {repl_mode: not state.repl_mode}}
+    end
+    let result = nil
+    if event.id == "repl_start"
+        if executable == nil
+            return {set: {status: "No Ject executable configured."}}
+        end
+        result = disk.repl_start(executable)
+    elseif event.id == "repl_refresh"
+        result = disk.repl_read()
+    elseif event.id == "repl_stop"
+        result = disk.repl_stop()
+    elseif event.id == "repl_send" and state.repl_active
+        result = disk.repl_submit(state.repl_line)
+    end
+    if result == nil
+        return nil
+    end
+    if not result.ok
+        return {set: {status: result.message}}
+    end
+    let line = state.repl_line
+    if event.id == "repl_send"
+        line = ""
+    end
+    let status = "REPL ended."
+    if result.running
+        status = "REPL running • Refresh for new output."
+    end
+    return {set: {repl_active: result.running, repl_line: line, repl_text: result.text, status: status}}
+end
+
+export fn update(event, disk, executable=nil)
+    let state = event.values
+    if event.kind == "close-request"
+        return session.request(state, "close")
+    elseif event.kind == "dialog"
+        return on_dialog(state, event, disk)
+    elseif event.kind == "runner" and event.id == state.job
+        let value = event.value
+        let result = value.stdout
+        if value.stderr != ""
+            result = result + "\n[stderr]\n" + value.stderr
+        end
+        if value.message != nil
+            result = result + "\n" + value.message
+        end
+        let status = event.id + " • " + value.status
+        if value.truncated
+            status = status + " • Output truncated"
+        end
+        return {set: {job: nil, output: result, status: status}}
+    elseif event.kind != "click" and event.kind != "shortcut"
+        return nil
+    end
+    if state.picker != nil
+        return nil
+    end
+    if state.pending != nil
+        if event.id == "discard"
+            return session.follow(state, state.pending)
+        elseif event.id == "save_first"
+            return save(state, disk, state.pending)
+        elseif event.id == "cancel"
+            return {set: {pending: nil, status: "Editing resumed."}, focus: "source"}
+        end
+        return nil
+    end
+    if text.starts_with(event.id, "repl_")
+        return repl_action(state, event, disk, executable)
+    end
+    if state.job != nil
+        if event.id == "stop"
+            return {runner: {kind: "stop"}, set: {status: "Stopping…"}}
+        end
+        return nil
+    end
+    if event.id == "new_file"
+        return session.request(state, "new")
+    elseif event.id == "open_file"
+        return session.request(state, "open")
+    elseif event.id == "save_file"
+        return save(state, disk, nil)
+    elseif event.id == "save_as"
+        return save_dialog(state, nil)
+    elseif event.id == "run" or event.id == "check"
+        if state.path == nil or session.dirty(state)
+            return {set: {status: "Save the current document before running or checking."}}
+        end
+        let actual = disk.read(state.path)
+        if not actual.ok or actual.text != state.disk_source
+            return {set: {status: "Disk copy changed. Reopen or Save As before using Check or Run."}}
+        end
+        return {runner: {kind: event.id, id: event.id, path: state.path}, set: {
+            job: event.id, output: "", repl_mode: false, status: "Ject is working…"
+        }}
+    end
+end
+
+export fn application(handler, initial, executable)
+    return gui.application("jGE", view, handler, state=initial,
+        width=1060, height=800, theme="midnight", confirm_close=true, runner_executable=executable,
+        shortcuts={"Primary+N": "new_file", "Primary+O": "open_file", "Primary+S": "save_file",
+                   "Primary+Shift+S": "save_as", "F5": "run"})
+end

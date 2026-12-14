@@ -1,0 +1,35 @@
+import "jgui" as gui
+import "system" as system
+import "@native/jge" as disk
+import "./editor.ject" as editor
+import "./session.ject" as session
+
+let args = system.args()
+if len(args) == 1 and args[0] == "--smoke"
+    fn smoke_update(event)
+        return editor.update(event, disk)
+    end
+    let result = gui.replay(editor.application(smoke_update, session.create(), nil), [
+        {kind: "change", id: "source", value: "let x = 42\n"},
+        {kind: "close-request", id: "window"},
+        {kind: "click", id: "cancel"},
+        {kind: "shortcut", id: "new_file"},
+        {kind: "click", id: "discard"}
+    ])
+    assert(result.values.source == "" and result.values.generation == 1 and not result.closed)
+    print "jGE replay smoke passed"
+    system.exit(0)
+end
+assert(len(args) == 1, "Usage: ject run -- /absolute/path/to/ject")
+let executable = args[0]
+assert(system.is_file(executable), "Pass the path to your installed Ject executable.")
+
+fn update(event)
+    let action = editor.update(event, disk, executable)
+    if action != nil and action.close == true
+        disk.repl_stop()
+    end
+    return action
+end
+
+gui.show(editor.application(update, session.create(), executable))
